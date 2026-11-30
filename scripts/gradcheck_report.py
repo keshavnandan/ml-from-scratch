@@ -9,6 +9,7 @@ import os
 import platform
 import random
 import sys
+import textwrap
 from datetime import date
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,6 +22,39 @@ from micrograd.tests.test_gradcheck import random_expr  # noqa: E402
 DEPTHS = (2, 5, 8)
 CASES_PER_DEPTH = 100
 MEANINGFUL = 1e-6  # below this a gradient is too small for relative error to mean much
+
+HEADERS = [
+    "depth",
+    "asserted",
+    "skipped (output > 1e3)",
+    "skipped (saturated)",
+    "mean leaves",
+    "max leaves",
+]
+
+
+def format_table(rows):
+    """Render rows as a pipe table with every column padded to equal width."""
+    table = [HEADERS] + [
+        [
+            str(x["depth"]),
+            str(x["asserted"]),
+            str(x["skipped_large"]),
+            str(x["skipped_saturated"]),
+            f"{x['mean_leaves']:.1f}",
+            str(x["max_leaves"]),
+        ]
+        for x in rows
+    ]
+
+    # zip(*table) walks the table column by column instead of row by row
+    widths = [max(len(cell) for cell in column) for column in zip(*table)]
+
+    def line(cells):
+        return "| " + " | ".join(c.ljust(w) for c, w in zip(cells, widths)) + " |"
+
+    separator = "|" + "|".join("-" * (w + 2) for w in widths) + "|"
+    return "\n".join([line(table[0]), separator] + [line(r) for r in table[1:]])
 
 
 def measure():
@@ -97,81 +131,75 @@ def render(r):
     big = sum(x["skipped_large"] for x in r["rows"])
     sat = sum(x["skipped_saturated"] for x in r["rows"])
 
-    da, sa, ma, ra = r["worst_abs_at"]
-    dr, sr, mr, rr = r["worst_rel_at"]
+    abs_depth, abs_seed, abs_mine, abs_ref = r["worst_abs_at"]
+    rel_depth, rel_seed, rel_mine, rel_ref = r["worst_rel_at"]
 
-    lines = [
-        "# Gradient check: micrograd engine vs PyTorch",
-        "",
-        f"Generated {date.today().isoformat()} by `scripts/gradcheck_report.py`.",
-        "",
-        "## What this checks",
-        "",
-        "The harness builds a random expression tree out of the engine's own",
-        "operations (`+`, `-`, `*`, `/`, `**`, `tanh`) and builds the identical",
-        "expression a second time out of PyTorch float64 tensors. It calls",
-        "`backward()` on both roots and compares every leaf gradient.",
-        "",
-        "Leaves are sometimes reused inside one tree, so a leaf can feed several",
-        "branches. That is what exercises gradient accumulation in `Value.backward`.",
-        "",
-        "## Environment",
-        "",
-        f"- Python {platform.python_version()} on {platform.system()} {platform.machine()}",
-        f"- PyTorch {torch.__version__}, float64, CPU",
-        "",
-        "## Configuration",
-        "",
-        f"- Depths: {', '.join(str(d) for d in DEPTHS)}",
-        f"- Cases per depth: {CASES_PER_DEPTH}",
-        "- Seeds: `10 * i + 1` for i in range(cases), so every case is reproducible",
-        "- Tolerance: `rel=1e-9, abs=1e-8` (passes if either holds)",
-        "",
-        "## Coverage",
-        "",
-        "| depth | asserted | skipped, output > 1e3 | skipped, gradients saturated | mean leaves | max leaves |",
-        "|---|---|---|---|---|---|",
-    ]
-    for x in r["rows"]:
-        lines.append(
-            f"| {x['depth']} | {x['asserted']} | {x['skipped_large']} | "
-            f"{x['skipped_saturated']} | {x['mean_leaves']:.1f} | {x['max_leaves']} |"
-        )
+    head = textwrap.dedent(f"""\
+        # Gradient check: micrograd engine vs PyTorch
 
-    lines += [
-        "",
-        f"Total: {total} cases generated, {asserted} asserted, "
-        f"{big} skipped for large output, {sat} skipped for saturated gradients.",
-        f"That is {r['comparisons']} individual leaf-gradient comparisons.",
-        "",
-        "Two kinds of case are skipped on purpose. A tree whose output exceeds 1e3",
-        "produces gradients dominated by cancellation, where float64 rounding is",
-        "larger than any useful tolerance. A tree whose gradients are all below",
-        "1e-3 has saturated `tanh` somewhere, so comparing 0 against 0 would pass",
-        "without testing anything.",
-        "",
-        "## Accuracy",
-        "",
-        f"- Worst absolute difference: **{r['worst_abs']:.3e}**",
-        f"  (depth {da}, seed {sa}: engine `{ma:.10e}` vs torch `{ra:.10e}`)",
-        f"- Worst relative error, restricted to the {r['meaningful']} comparisons",
-        f"  where the reference gradient exceeds {MEANINGFUL:g}: **{r['worst_rel']:.3e}**",
-        f"  (depth {dr}, seed {sr}: engine `{mr:.10e}` vs torch `{rr:.10e}`)",
-        "",
-        "The relative error is restricted that way on purpose. Many leaf gradients",
-        "are legitimately near zero, and dividing a tiny absolute difference by a",
-        "tiny reference inflates the ratio without indicating any error. Reported",
-        "across all comparisons the figure would read far worse while the absolute",
-        "differences stayed at rounding level.",
-        "",
-        "## Conclusion",
-        "",
-        "Both figures sit at float64 rounding level. The engine's reverse-mode",
-        "gradients agree with PyTorch on every generated expression, including",
-        "trees where a leaf is reused and its gradient must accumulate.",
-        "",
-    ]
-    return "\n".join(lines)
+        Generated {date.today().isoformat()} by `scripts/gradcheck_report.py`.
+
+        ## What this checks
+
+        The harness builds a random expression tree out of the engine's own
+        operations (`+`, `-`, `*`, `/`, `**`, `tanh`) and builds the identical
+        expression a second time out of PyTorch float64 tensors. It calls
+        `backward()` on both roots and compares every leaf gradient.
+
+        Leaves are sometimes reused inside one tree, so a leaf can feed several
+        branches. That is what exercises gradient accumulation in `Value.backward`.
+
+        ## Environment
+
+        - Python {platform.python_version()} on {platform.system()} {platform.machine()}
+        - PyTorch {torch.__version__}, float64, CPU
+
+        ## Configuration
+
+        - Depths: {", ".join(str(d) for d in DEPTHS)}
+        - Cases per depth: {CASES_PER_DEPTH}
+        - Seeds: `10 * i + 1` for i in range(cases), so every case is reproducible
+        - Tolerance: `rel=1e-9, abs=1e-8` (passes if either holds)
+
+        ## Coverage
+
+        """)
+
+    tail = textwrap.dedent(f"""\
+
+
+        Total: {total} cases generated, {asserted} asserted, {big} skipped for
+        large output, {sat} skipped for saturated gradients. That is
+        {r["comparisons"]} individual leaf-gradient comparisons.
+
+        Two kinds of case are skipped on purpose. A tree whose output exceeds 1e3
+        produces gradients dominated by cancellation, where float64 rounding is
+        larger than any useful tolerance. A tree whose gradients are all below
+        1e-3 has saturated `tanh` somewhere, so comparing 0 against 0 would pass
+        without testing anything.
+
+        ## Accuracy
+
+        - Worst absolute difference: **{r["worst_abs"]:.3e}**
+          (depth {abs_depth}, seed {abs_seed}: engine `{abs_mine:.10e}` vs torch `{abs_ref:.10e}`)
+        - Worst relative error, restricted to the {r["meaningful"]} comparisons
+          where the reference gradient exceeds {MEANINGFUL:g}: **{r["worst_rel"]:.3e}**
+          (depth {rel_depth}, seed {rel_seed}: engine `{rel_mine:.10e}` vs torch `{rel_ref:.10e}`)
+
+        The relative error is restricted that way on purpose. Many leaf gradients
+        are legitimately near zero, and dividing a tiny absolute difference by a
+        tiny reference inflates the ratio without indicating any error. Reported
+        across all comparisons the figure would read far worse while the absolute
+        differences stayed at rounding level.
+
+        ## Conclusion
+
+        Both figures sit at float64 rounding level. The engine's reverse-mode
+        gradients agree with PyTorch on every generated expression, including
+        trees where a leaf is reused and its gradient must accumulate.
+        """)
+
+    return head + format_table(r["rows"]) + tail
 
 
 def main():

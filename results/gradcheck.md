@@ -1,6 +1,6 @@
 # Gradient check: micrograd engine vs PyTorch
 
-Generated 2026-11-24 by `scripts/gradcheck_report.py`.
+Generated 2026-11-30 by `scripts/gradcheck_report.py`.
 
 ## What this checks
 
@@ -26,14 +26,15 @@ branches. That is what exercises gradient accumulation in `Value.backward`.
 
 ## Coverage
 
-| depth | asserted | skipped, output > 1e3 | skipped, gradients saturated | mean leaves | max leaves |
-|---|---|---|---|---|---|
-| 2 | 92 | 0 | 8 | 2.0 | 4 |
-| 5 | 93 | 1 | 6 | 3.9 | 12 |
-| 8 | 90 | 5 | 5 | 6.6 | 29 |
+| depth | asserted | skipped (output > 1e3) | skipped (saturated) | mean leaves | max leaves |
+|-------|----------|------------------------|---------------------|-------------|------------|
+| 2     | 92       | 0                      | 8                   | 2.0         | 4          |
+| 5     | 93       | 1                      | 6                   | 3.9         | 12         |
+| 8     | 90       | 5                      | 5                   | 6.6         | 29         |
 
-Total: 300 cases generated, 275 asserted, 6 skipped for large output, 19 skipped for saturated gradients.
-That is 1144 individual leaf-gradient comparisons.
+Total: 300 cases generated, 275 asserted, 6 skipped for
+large output, 19 skipped for saturated gradients. That is
+1144 individual leaf-gradient comparisons.
 
 Two kinds of case are skipped on purpose. A tree whose output exceeds 1e3
 produces gradients dominated by cancellation, where float64 rounding is
