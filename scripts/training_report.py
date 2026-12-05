@@ -2,7 +2,6 @@
 
 Run from the repo root:    python scripts/training_report.py
 
-Imports the generator from the test file so there is only one copy of it.
 """
 
 import os
@@ -15,10 +14,7 @@ from datetime import date
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-# import torch  # noqa: E402
-from micrograd.tests.test_gradcheck import random_expr
 from micrograd.nn import MLP
-
 from micrograd.train import train
 
 LEARNING_RATES = (0.01, 0.05, 1)
@@ -59,7 +55,7 @@ def format_table(rows):
 
 def measure():
     total_report = []
-    best_loss = 100000
+    best_loss = float("inf")
     best_learning_rate = 0.0
     best_steps = 0
 
@@ -77,7 +73,7 @@ def measure():
             ]
 
             ys = [1.0, -1.0, -1.0, 1.0]
-            losses = train(model, xs, ys, s, 0.05)
+            losses = train(model, xs, ys, s, learning_rate)
 
             if losses[-1] < best_loss:
                 best_loss = losses[-1]
