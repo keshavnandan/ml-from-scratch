@@ -75,7 +75,7 @@ def test_duplicate_backward():
 def test_pow():
     a = Value(2.0)
     b = a**3
-    assert b._children == {a}
+    assert b._children == (a,)
     assert b._op == "**3"
     assert b.data == 8.0
     b.backward()

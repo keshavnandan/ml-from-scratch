@@ -4,7 +4,9 @@ import math
 class Value:
     def __init__(self, data, children=(), op=""):
         self.data = data
-        self._children = set(children)
+        self._children = tuple(
+            children
+        )  # tuple is deterministic in ordering when doing topo sort
         self._op = op
         self.gradient = 0.0
         self._backward = lambda: None

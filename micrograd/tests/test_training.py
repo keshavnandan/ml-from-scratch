@@ -1,7 +1,7 @@
 import random
 import math
 from micrograd.nn import MLP
-from micrograd.train import train  # noqa: E402
+from micrograd.train import train
 
 
 def test_nn_training():
@@ -19,8 +19,8 @@ def test_nn_training():
     ys = [1.0, -1.0, -1.0, 1.0]
 
     losses = train(model, xs, ys, 50, 0.05)
+    assert math.isfinite(losses[-1])
     assert (
         losses[-1] < 0.1 * losses[0]
     )  # final loss is less than one tenth of loss in first step
     assert len(losses) == 50
-    assert math.isfinite(losses[-1])
