@@ -7,8 +7,8 @@ from micrograd.train import train
 def test_nn_training():
     """Checks if the losses are converging after running training for a finite number of steps."""
 
-    random.seed(0)
-    model = MLP(3, [4, 4, 1])
+    rng = random.Random(0)
+    model = MLP(3, [4, 4, 1], rng)
     xs = [
         [2.0, 3.0, -1.0],
         [3.0, -1.0, 0.5],
