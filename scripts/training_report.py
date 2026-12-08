@@ -1,4 +1,4 @@
-"""Measure the training accuracy over multiple steps and a learning rate and write results/training.md.
+"""Measure the training loss over multiple steps and a learning rate and write results/training.md.
 
 Run from the repo root:    python scripts/training_report.py
 
@@ -10,6 +10,7 @@ import random
 import sys
 import textwrap
 from datetime import date
+import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
@@ -17,26 +18,13 @@ sys.path.insert(0, REPO_ROOT)
 from micrograd.nn import MLP
 from micrograd.train import train
 
-LEARNING_RATES = (0.01, 0.05, 1)
+LEARNING_RATES = (0.01, 0.05, 1.0)
 STEPS = (10, 50, 100)
 HEADERS = ["step count", "loss"]
 
 
-def format_table(rows):
+def format_table(table, block=None):
     """Render rows as a pipe table with every column padded to equal width."""
-    table = (
-        [["learning_rate", str(rows["learning_rate"])]]
-        + [["steps", str(rows["steps"])]]
-        + [HEADERS]
-        + [
-            [
-                str(i),
-                f"{x:.4f}",
-            ]
-            for i, x in enumerate(rows["loss"])
-            if i == len(rows["loss"]) - 1 or i % 10 == 0
-        ]
-    )
 
     # zip(*table) walks the table column by column instead of row by row
     widths = [max(len(cell) for cell in column) for column in zip(*table)]
@@ -44,27 +32,54 @@ def format_table(rows):
     def line(cells):
         return "| " + " | ".join(c.ljust(w) for c, w in zip(cells, widths)) + " |"
 
-    separator = "|" + "|".join("-" * (w + 2) for w in widths) + "|"
+    separator = "| " + " | ".join("-" * w for w in widths) + " | "
     boundary = "-" + "-".join("-" * (w + 2) for w in widths) + "-"
+
+    body = (
+        f"\n{separator}\n".join(
+            [
+                "\n".join(line(row) for row in table[start : start + block])
+                for start in range(1, len(table), block)
+            ]
+        )
+        if block
+        else "\n".join(line(row) for row in table[1:])
+    )
+
     return "\n".join(
-        [boundary, line(table[0]), line(table[1]), line(table[2]), separator]
-        + [line(r) for r in table[3:]]
-        + [boundary]
+        [
+            boundary,
+            line(table[0]),
+            separator,
+            body,
+            boundary,
+        ]
     )
 
 
+def create_reports(total_report):
+    final_report = [["step_count", "loss", "learning_rate"]] + [
+        [str(i), f"{x:.4f}", str(run["learning_rate"])]
+        for run in total_report
+        for i, x in enumerate(run["loss"])
+        if i == len(run["loss"]) - 1 or i % 10 == 0
+    ]
+
+    return final_report
+
+
 def measure():
-    total_report = []
+    total_report = {}
     best_loss = float("inf")
     best_learning_rate = 0.0
-    best_steps = 0
+    best_step = 0
+    anomalies = []
 
-    for learning_rate in LEARNING_RATES:
-        for s in STEPS:
-            seed = 10 * s + 1
-            rng = random.Random(seed)
-
-            model = MLP(3, [4, 4, 1])
+    for s in STEPS:
+        total_report[s] = []
+        for learning_rate in LEARNING_RATES:
+            rng = random.Random(0)
+            model = MLP(3, [4, 4, 1], rng)
             xs = [
                 [2.0, 3.0, -1.0],
                 [3.0, -1.0, 0.5],
@@ -75,23 +90,64 @@ def measure():
             ys = [1.0, -1.0, -1.0, 1.0]
             losses = train(model, xs, ys, s, learning_rate)
 
-            if losses[-1] < best_loss:
-                best_loss = losses[-1]
+            # forward pass again with new weights
+            predictions = [model(x) for x in xs]
+            final_loss = sum(
+                (prediction - target) ** 2
+                for prediction, target in zip(predictions, ys)
+            )
+
+            losses.append(final_loss.data)
+            min_step, min_loss = min(enumerate(losses), key=lambda pair: pair[1])
+
+            if min_loss < best_loss:
+                best_loss = min_loss
                 best_learning_rate = learning_rate
-                best_steps = s
+                best_step = min_step
+
+            if min_loss != pytest.approx(losses[-1]):
+                anomalies.append(
+                    {
+                        "learning_rate": learning_rate,
+                        "min_loss": min_loss,
+                        "min_steps": min_step,
+                        "final_loss": final_loss.data,
+                        "total_steps": s,
+                    }
+                )
 
             report = {}
             report["learning_rate"] = learning_rate
-            report["steps"] = s
             report["loss"] = losses
-            total_report.append(report)
+            total_report[s].append(report)
 
     return {
         "best_loss": best_loss,
         "best_learning_rate": best_learning_rate,
-        "best_steps": best_steps,
-        "report": total_report,
+        "best_step": best_step,
+        "total_report": total_report,
+        "anomalies": anomalies,
     }
+
+
+def anomalies_table(anomalies):
+    if not anomalies:
+        return "No anomalies found."
+    cols = ["learning_rate", "min_loss", "min_steps", "final_loss", "total_steps"]
+    anomaly_table = [cols] + [
+        [
+            f"{entry["learning_rate"]:.4f}",
+            f"{entry["min_loss"]:.4f}",
+            str(entry["min_steps"]),
+            f"{entry["final_loss"]:.4f}",
+            str(entry["total_steps"]),
+        ]
+        for entry in anomalies
+    ]
+
+    return "- these runs ended above their miniumum loss.\n\n" + format_table(
+        anomaly_table
+    )
 
 
 def render(r):
@@ -113,23 +169,41 @@ def render(r):
 
         - Steps: {", ".join(str(s) for s in STEPS)}
         - Learning Rates: {", ".join(str(lr) for lr in LEARNING_RATES)}
-        - Seeds: `10 * s + 1` s is the number of steps, so every case is reproducible
+        - Seeds: random.Random(0), so every case is reproducible
 
         """)
 
-    tail = textwrap.dedent(f"""\
+    tail = (
+        textwrap.dedent(f"""\
         
         ## Conclusion
 
         - Minimum loss calculated: **{r["best_loss"]:.4f}**
         - Learning rate for minimum loss: **{r["best_learning_rate"]}**
-        - Steps for minimum loss: **{r["best_steps"]}**
-
-        ## Report
+        - Step at minimum loss: **{r["best_step"]}**
+        
+        ## Anomalies
+        
+        """)
+        + anomalies_table(r["anomalies"])
+        + textwrap.dedent(f"""\n
+        ## Full Report
 
         """)
+    )
 
-    return head + tail + "\n\n".join([format_table(report) for report in r["report"]])
+    return (
+        head
+        + tail
+        + "\n\n".join(
+            [
+                f"Total Steps = {steps}\n"
+                + format_table(report, (len(report) - 1) // len(runs))
+                for steps, runs in r["total_report"].items()
+                for report in [create_reports(runs)]
+            ]
+        )
+    )
 
 
 def main():
