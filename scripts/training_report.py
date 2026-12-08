@@ -4,13 +4,13 @@ Run from the repo root:    python scripts/training_report.py
 
 """
 
+import math
 import os
 import platform
 import random
 import sys
 import textwrap
 from datetime import date
-import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
@@ -23,7 +23,7 @@ STEPS = (10, 50, 100)
 HEADERS = ["step count", "loss"]
 
 
-def format_table(table, block=None):
+def format_table(table):
     """Render rows as a pipe table with every column padded to equal width."""
 
     # zip(*table) walks the table column by column instead of row by row
@@ -32,27 +32,15 @@ def format_table(table, block=None):
     def line(cells):
         return "| " + " | ".join(c.ljust(w) for c, w in zip(cells, widths)) + " |"
 
-    separator = "| " + " | ".join("-" * w for w in widths) + " | "
-    boundary = "-" + "-".join("-" * (w + 2) for w in widths) + "-"
+    separator = "| " + " | ".join("-" * w for w in widths) + " |"
 
-    body = (
-        f"\n{separator}\n".join(
-            [
-                "\n".join(line(row) for row in table[start : start + block])
-                for start in range(1, len(table), block)
-            ]
-        )
-        if block
-        else "\n".join(line(row) for row in table[1:])
-    )
+    body = "\n".join(line(row) for row in table[1:])
 
     return "\n".join(
         [
-            boundary,
             line(table[0]),
             separator,
             body,
-            boundary,
         ]
     )
 
@@ -73,6 +61,7 @@ def measure():
     best_loss = float("inf")
     best_learning_rate = 0.0
     best_step = 0
+    best_total_step = 0
     anomalies = []
 
     for s in STEPS:
@@ -104,8 +93,9 @@ def measure():
                 best_loss = min_loss
                 best_learning_rate = learning_rate
                 best_step = min_step
+                best_total_step = s
 
-            if min_loss != pytest.approx(losses[-1]):
+            if not math.isclose(min_loss, losses[-1], rel_tol=1e-6, abs_tol=1e-12):
                 anomalies.append(
                     {
                         "learning_rate": learning_rate,
@@ -125,6 +115,7 @@ def measure():
         "best_loss": best_loss,
         "best_learning_rate": best_learning_rate,
         "best_step": best_step,
+        "best_total_step": best_total_step,
         "total_report": total_report,
         "anomalies": anomalies,
     }
@@ -136,16 +127,16 @@ def anomalies_table(anomalies):
     cols = ["learning_rate", "min_loss", "min_steps", "final_loss", "total_steps"]
     anomaly_table = [cols] + [
         [
-            f"{entry["learning_rate"]:.4f}",
-            f"{entry["min_loss"]:.4f}",
+            f"{entry['learning_rate']:.4f}",
+            f"{entry['min_loss']:.4f}",
             str(entry["min_steps"]),
-            f"{entry["final_loss"]:.4f}",
+            f"{entry['final_loss']:.4f}",
             str(entry["total_steps"]),
         ]
         for entry in anomalies
     ]
 
-    return "- these runs ended above their miniumum loss.\n\n" + format_table(
+    return "- these runs ended above their minimum loss.\n\n" + format_table(
         anomaly_table
     )
 
@@ -175,15 +166,16 @@ def render(r):
 
     tail = (
         textwrap.dedent(f"""\
-        
+
         ## Conclusion
 
         - Minimum loss calculated: **{r["best_loss"]:.4f}**
         - Learning rate for minimum loss: **{r["best_learning_rate"]}**
         - Step at minimum loss: **{r["best_step"]}**
-        
+        - Best run producing minimum loss: **{r["best_total_step"]}** steps
+
         ## Anomalies
-        
+
         """)
         + anomalies_table(r["anomalies"])
         + textwrap.dedent(f"""\n
@@ -197,8 +189,7 @@ def render(r):
         + tail
         + "\n\n".join(
             [
-                f"Total Steps = {steps}\n"
-                + format_table(report, (len(report) - 1) // len(runs))
+                f"Total Steps = {steps}\n\n" + format_table(report)
                 for steps, runs in r["total_report"].items()
                 for report in [create_reports(runs)]
             ]
