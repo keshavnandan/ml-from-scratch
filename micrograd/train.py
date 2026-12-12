@@ -4,9 +4,7 @@ def train(model, xs, ys, steps, learning_rate):
     loss_vals = []
     for _ in range(steps):
         # forward pass
-        ypred = [model(x) for x in xs]
-        sq = [(ysi - ygt) ** 2 for ysi, ygt in zip(ypred, ys)]
-        loss = sum(sq)
+        loss = squared_error_loss(model, xs, ys)
         loss_vals.append(loss.data)
         model.zero_grad()
 
@@ -16,3 +14,12 @@ def train(model, xs, ys, steps, learning_rate):
             p.data -= learning_rate * p.gradient
 
     return loss_vals
+
+
+def squared_error_loss(model, xs, ys):
+    "Return the squared error loss after evaluating model on xs and comparing with ys"
+
+    ypred = [model(x) for x in xs]
+    sq = [(ysi - ygt) ** 2 for ysi, ygt in zip(ypred, ys)]
+    loss = sum(sq)
+    return loss

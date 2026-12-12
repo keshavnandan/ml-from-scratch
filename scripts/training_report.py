@@ -16,7 +16,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
 from micrograd.nn import MLP
-from micrograd.train import train
+from micrograd.train import train, squared_error_loss
 
 LEARNING_RATES = (0.01, 0.05, 1.0)
 STEPS = (10, 50, 100)
@@ -79,13 +79,8 @@ def measure():
             ys = [1.0, -1.0, -1.0, 1.0]
             losses = train(model, xs, ys, s, learning_rate)
 
-            # forward pass again with new weights
-            predictions = [model(x) for x in xs]
-            final_loss = sum(
-                (prediction - target) ** 2
-                for prediction, target in zip(predictions, ys)
-            )
-
+            # compute final loss with forward pass again with new weights
+            final_loss = squared_error_loss(model, xs, ys)
             losses.append(final_loss.data)
             min_step, min_loss = min(enumerate(losses), key=lambda pair: pair[1])
 
