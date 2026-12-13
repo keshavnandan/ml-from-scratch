@@ -11,54 +11,31 @@ import random
 import sys
 import textwrap
 from datetime import date
+import torch  # noqa: E402
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-import torch  # noqa: E402
-
 from micrograd.tests.test_gradcheck import random_expr  # noqa: E402
+from scripts.markdown_table import format_table
 
 DEPTHS = (2, 5, 8)
 CASES_PER_DEPTH = 100
 MEANINGFUL = 1e-6  # below this a gradient is too small for relative error to mean much
 
-HEADERS = [
-    "depth",
-    "asserted",
-    "skipped (output > 1e3)",
-    "skipped (saturated)",
-    "mean leaves",
-    "max leaves",
-]
-
-
-def format_table(rows):
-    """Render rows as a pipe table with every column padded to equal width."""
-    table = [HEADERS] + [
-        [
-            str(x["depth"]),
-            str(x["asserted"]),
-            str(x["skipped_large"]),
-            str(x["skipped_saturated"]),
-            f"{x['mean_leaves']:.1f}",
-            str(x["max_leaves"]),
-        ]
-        for x in rows
-    ]
-
-    # zip(*table) walks the table column by column instead of row by row
-    widths = [max(len(cell) for cell in column) for column in zip(*table)]
-
-    def line(cells):
-        return "| " + " | ".join(c.ljust(w) for c, w in zip(cells, widths)) + " |"
-
-    separator = "|" + "|".join("-" * (w + 2) for w in widths) + "|"
-    return "\n".join([line(table[0]), separator] + [line(r) for r in table[1:]])
-
 
 def measure():
-    rows = []
+    rows = [
+        [
+            "depth",
+            "asserted",
+            "skipped (output > 1e3)",
+            "skipped (saturated)",
+            "mean leaves",
+            "max leaves",
+        ]
+    ]
+
     worst_abs, worst_abs_at = 0.0, None
     worst_rel, worst_rel_at = 0.0, None
     comparisons = 0
@@ -104,14 +81,14 @@ def measure():
                         worst_rel, worst_rel_at = rel, (depth, seed, mine, ref)
 
         rows.append(
-            {
-                "depth": depth,
-                "asserted": asserted,
-                "skipped_large": skipped_large,
-                "skipped_saturated": skipped_saturated,
-                "mean_leaves": sum(leaf_counts) / len(leaf_counts),
-                "max_leaves": max(leaf_counts),
-            }
+            [
+                str(depth),
+                str(asserted),
+                str(skipped_large),
+                str(skipped_saturated),
+                f"{(sum(leaf_counts) / len(leaf_counts)):.2f}",
+                str(max(leaf_counts)),
+            ]
         )
 
     return {
@@ -127,9 +104,10 @@ def measure():
 
 def render(r):
     total = len(DEPTHS) * CASES_PER_DEPTH
-    asserted = sum(x["asserted"] for x in r["rows"])
-    big = sum(x["skipped_large"] for x in r["rows"])
-    sat = sum(x["skipped_saturated"] for x in r["rows"])
+    _, *data_rows = r["rows"]
+    asserted = sum(int(row[1]) for row in data_rows)
+    big = sum(int(row[2]) for row in data_rows)
+    sat = sum(int(row[3]) for row in data_rows)
 
     abs_depth, abs_seed, abs_mine, abs_ref = r["worst_abs_at"]
     rel_depth, rel_seed, rel_mine, rel_ref = r["worst_rel_at"]

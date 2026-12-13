@@ -18,31 +18,11 @@ sys.path.insert(0, REPO_ROOT)
 from micrograd.nn import MLP
 from micrograd.train import train, squared_error_loss
 
+from scripts.markdown_table import format_table
+
 LEARNING_RATES = (0.01, 0.05, 1.0)
 STEPS = (10, 50, 100)
 HEADERS = ["step count", "loss"]
-
-
-def format_table(table):
-    """Render rows as a pipe table with every column padded to equal width."""
-
-    # zip(*table) walks the table column by column instead of row by row
-    widths = [max(len(cell) for cell in column) for column in zip(*table)]
-
-    def line(cells):
-        return "| " + " | ".join(c.ljust(w) for c, w in zip(cells, widths)) + " |"
-
-    separator = "| " + " | ".join("-" * w for w in widths) + " |"
-
-    body = "\n".join(line(row) for row in table[1:])
-
-    return "\n".join(
-        [
-            line(table[0]),
-            separator,
-            body,
-        ]
-    )
 
 
 def create_reports(total_report):
