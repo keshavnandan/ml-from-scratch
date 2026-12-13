@@ -17,7 +17,6 @@ sys.path.insert(0, REPO_ROOT)
 
 from micrograd.nn import MLP
 from micrograd.train import train, squared_error_loss
-
 from scripts.markdown_table import format_table
 
 LEARNING_RATES = (0.01, 0.05, 1.0)

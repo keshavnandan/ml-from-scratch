@@ -11,16 +11,19 @@ import random
 import sys
 import textwrap
 from datetime import date
-import torch  # noqa: E402
+import torch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
+from micrograd.nn import MLP  # noqa: E402
+from micrograd.gradcheck import compare_gradients
 from micrograd.tests.test_gradcheck import random_expr  # noqa: E402
 from scripts.markdown_table import format_table
 
 DEPTHS = (2, 5, 8)
 CASES_PER_DEPTH = 100
+TOTAL_NUMERICAL_RUNS = 20
 MEANINGFUL = 1e-6  # below this a gradient is too small for relative error to mean much
 
 
@@ -102,7 +105,39 @@ def measure():
     }
 
 
-def render(r):
+def measure_nn():
+
+    worst_abs_diff, worst_rel_error = 0.0, 0.0
+    reports = []
+    for i in range(TOTAL_NUMERICAL_RUNS):
+        seed = 10 * i + i
+        rng = random.Random(seed)
+        model = MLP(3, [4, 4, 1], rng)
+        xs = [
+            [2.0, 3.0, -1.0],
+            [3.0, -1.0, 0.5],
+            [0.5, 1.0, 1.0],
+            [1.0, 1.0, -1.0],
+        ]
+
+        ys = [1.0, -1.0, -1.0, 1.0]
+        report = compare_gradients(model, xs, ys)
+        if report["worst_abs_diff"] > worst_abs_diff:
+            worst_abs_diff = report["worst_abs_diff"]
+
+        if report["worst_rel_error"] > worst_rel_error:
+            worst_rel_error = report["worst_rel_error"]
+
+        reports.append(report)
+
+    return {
+        "worst_abs_diff": worst_abs_diff,
+        "worst_rel_error": worst_rel_error,
+        "reports": reports,
+    }
+
+
+def render(r, rnn):
     total = len(DEPTHS) * CASES_PER_DEPTH
     _, *data_rows = r["rows"]
     asserted = sum(int(row[1]) for row in data_rows)
@@ -112,12 +147,23 @@ def render(r):
     abs_depth, abs_seed, abs_mine, abs_ref = r["worst_abs_at"]
     rel_depth, rel_seed, rel_mine, rel_ref = r["worst_rel_at"]
 
+    reports = rnn["reports"]
+    parameter_comparisons = sum(run["total_params"] for run in reports)
+
     head = textwrap.dedent(f"""\
-        # Gradient check: micrograd engine vs PyTorch
+        # Gradient check
+
+        ## Environment
+
+        - Python {platform.python_version()} on {platform.system()} {platform.machine()}
+        - PyTorch {torch.__version__}, float64, CPU
+
 
         Generated {date.today().isoformat()} by `scripts/gradcheck_report.py`.
 
         ## What this checks
+
+        ### micrograd engine vs PyTorch
 
         The harness builds a random expression tree out of the engine's own
         operations (`+`, `-`, `*`, `/`, `**`, `tanh`) and builds the identical
@@ -127,17 +173,30 @@ def render(r):
         Leaves are sometimes reused inside one tree, so a leaf can feed several
         branches. That is what exercises gradient accumulation in `Value.backward`.
 
-        ## Environment
+        ### MLP backprop vs. central finite differences
 
-        - Python {platform.python_version()} on {platform.system()} {platform.machine()}
-        - PyTorch {torch.__version__}, float64, CPU
+        We compare backprop gradients for a `3 → 4 → 4 → 1` MLP against
+        numerical estimates of the gradient of summed squared error over
+        four examples. For each parameter `p`, we hold the other parameters
+        fixed and recompute the loss `L` at `p + h` and `p - h`.
+        The estimate is `(L(p + h) - L(p - h)) / (2 * h)`.
 
         ## Configuration
 
+        ### micrograd engine vs PyTorch
+
         - Depths: {", ".join(str(d) for d in DEPTHS)}
         - Cases per depth: {CASES_PER_DEPTH}
-        - Seeds: `10 * i + 1` for i in range(cases), so every case is reproducible
-        - Tolerance: `rel=1e-9, abs=1e-8` (passes if either holds)
+        - Seeds: `10 * i + 1` for `i` from 0 to {CASES_PER_DEPTH - 1}
+        - Test tolerances: `rel=1e-9, abs=1e-8` (either can satisfy the assertion)
+
+        ### MLP backprop vs. central finite differences
+
+        - Total runs: {TOTAL_NUMERICAL_RUNS}
+        - Seeds: `11 * i` for `i` from 0 to {len(reports) - 1}
+        - Perturbation size: `h = {reports[0]["h"]:g}`
+        - Test tolerances: `rel=1e-8, abs=1e-9` (either can satisfy the assertion)
+
 
         ## Coverage
 
@@ -146,22 +205,29 @@ def render(r):
     tail = textwrap.dedent(f"""\
 
 
-        Total: {total} cases generated, {asserted} asserted, {big} skipped for
-        large output, {sat} skipped for saturated gradients. That is
+        We skip gradient comparisons for trees whose output magnitude exceeds
+        `1e3` or whose leaf gradients all have magnitudes below `1e-3`.
+
+        ### micrograd engine vs PyTorch
+
+        Total: {total} cases generated, {asserted} included in the gradient
+        comparison, {big} skipped for large outputs, and {sat} skipped for
+        small leaf gradients. That is
         {r["comparisons"]} individual leaf-gradient comparisons.
 
-        Two kinds of case are skipped on purpose. A tree whose output exceeds 1e3
-        produces gradients dominated by cancellation, where float64 rounding is
-        larger than any useful tolerance. A tree whose gradients are all below
-        1e-3 has saturated `tanh` somewhere, so comparing 0 against 0 would pass
-        without testing anything.
+        ### MLP backprop vs. central finite differences
+
+        {parameter_comparisons} parameter comparisons across {len(reports)}
+        seeded initializations.
 
         ## Accuracy
+
+        ### micrograd engine vs PyTorch
 
         - Worst absolute difference: **{r["worst_abs"]:.3e}**
           (depth {abs_depth}, seed {abs_seed}: engine `{abs_mine:.10e}` vs torch `{abs_ref:.10e}`)
         - Worst relative error, restricted to the {r["meaningful"]} comparisons
-          where the reference gradient exceeds {MEANINGFUL:g}: **{r["worst_rel"]:.3e}**
+          where the PyTorch gradient magnitude exceeds {MEANINGFUL:g}: **{r["worst_rel"]:.3e}**
           (depth {rel_depth}, seed {rel_seed}: engine `{rel_mine:.10e}` vs torch `{rel_ref:.10e}`)
 
         The relative error is restricted that way on purpose. Many leaf gradients
@@ -170,11 +236,26 @@ def render(r):
         across all comparisons the figure would read far worse while the absolute
         differences stayed at rounding level.
 
+        ### MLP backprop vs. central finite differences
+
+        - Worst absolute difference: **{rnn["worst_abs_diff"]:.3e}**
+        - Worst relative error, restricted to analytic gradients with
+          magnitude above `1e-6`: **{rnn["worst_rel_error"]:.3e}**
+
         ## Conclusion
 
-        Both figures sit at float64 rounding level. The engine's reverse-mode
-        gradients agree with PyTorch on every generated expression, including
-        trees where a leaf is reused and its gradient must accumulate.
+        ### micrograd engine vs PyTorch
+
+        The engine's gradients closely match PyTorch on the {asserted}
+        expressions included in the gradient comparison, including trees
+        that reuse leaves and require gradient accumulation.
+
+        ### MLP backprop vs. central finite differences
+
+        Backprop and finite differences produced closely matching gradients
+        across the tested MLP initializations. The maxima above describe
+        the observed differences. The test applies its tolerances to each
+        gradient pair.
         """)
 
     return head + format_table(r["rows"]) + tail
@@ -182,11 +263,13 @@ def render(r):
 
 def main():
     r = measure()
+    rnn = measure_nn()
+
     out_dir = os.path.join(REPO_ROOT, "results")
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, "gradcheck.md")
     with open(out_path, "w", encoding="utf-8") as fh:
-        fh.write(render(r))
+        fh.write(render(r, rnn))
     print(f"wrote {out_path}")
     print(f"  {r['comparisons']} leaf comparisons")
     print(f"  worst absolute difference {r['worst_abs']:.3e}")
