@@ -89,7 +89,8 @@ differences stayed at rounding level.
 These runs are repeatable on the same platform and Python build.
 The finite-difference estimate divides the difference between two loss values by 2 * h.
 With h = 1e-5, that scales rounding error in the loss difference by 50,000,
-so the reported errors may vary slightly across platforms.
+so the reported errors may vary slightly across platforms. The seed and
+parameter index of each worst case may also change.
 
 - (primary) Worst absolute difference: **7.522e-09**
   (seed `61`, index `0`, gradient `3.7666`)

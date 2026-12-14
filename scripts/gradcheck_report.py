@@ -252,7 +252,8 @@ def render(r, rnn):
         These runs are repeatable on the same platform and Python build.
         The finite-difference estimate divides the difference between two loss values by 2 * h.
         With h = 1e-5, that scales rounding error in the loss difference by 50,000,
-        so the reported errors may vary slightly across platforms.
+        so the reported errors may vary slightly across platforms. The seed and
+        parameter index of each worst case may also change.
 
         - (primary) Worst absolute difference: **{rnn["worst_abs_diff"]:.3e}**
           (seed `{abs_seed_nn}`, index `{abs_id}`, gradient `{abs_grad:.4f}`)
