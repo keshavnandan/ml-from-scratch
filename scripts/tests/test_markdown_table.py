@@ -19,7 +19,6 @@ def test_format_table_pads_each_column_to_its_widest_cell():
 
 
 def test_format_table_renders_a_header_without_data_rows():
-    assert format_table([["step", "loss"]]).splitlines() == [
-        "| step | loss |",
-        "| ---- | ---- |",
-    ]
+    assert format_table([["step", "loss"]]) == (
+        "| step | loss |\n| ---- | ---- |"
+    )

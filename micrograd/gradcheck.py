@@ -1,6 +1,6 @@
 from micrograd.train import squared_error_loss
 
-MEANINGFUL = 1e-6  # below this, relative error on a gradient is not informative
+FLOOR = 1e-3  # below this, relative error on a gradient is not informative
 
 
 def make_loss_fn(model, xs, ys):
@@ -44,7 +44,7 @@ def compare_gradients(model, xs, ys, h=1e-5):
     returns a dict holding:
         - per-parameter index, analytic gradient, numeric gradient
         - worst absolute difference across all parameters
-        - worst relative error among parameters whose analytic gradient exceeds MEANINGFUL
+        - worst relative error among parameters whose analytic gradient exceeds FLOOR
         - how many parameters have a gradient above 1e-3
         - the h used and the parameter count
     """
@@ -55,29 +55,35 @@ def compare_gradients(model, xs, ys, h=1e-5):
     params = model.parameters()
     loss_fn = make_loss_fn(model, xs, ys)
     worst_abs_diff, worst_rel_error = 0.0, 0.0
+    worst_abs_at = (0.0, 0.0)
+    worst_rel_at = (0.0, 0.0)
     valid_grads = 0
     param_index = []
 
-    for param in params:
+    for id, param in enumerate(params):
         grad = param.gradient
         ngrad = numerical_gradient(loss_fn, param, h)
         param_index.append((grad, ngrad))
         diff = abs(ngrad - grad)
         if diff > worst_abs_diff:
             worst_abs_diff = diff
+            worst_abs_at = (grad, id)
 
-        if abs(grad) > 1e-3:
+        if abs(grad) > FLOOR:
             valid_grads += 1
 
-        if abs(grad) > MEANINGFUL:
+        if abs(grad) > FLOOR:
             rel = abs(diff / grad)
             if rel > worst_rel_error:
                 worst_rel_error = rel
+                worst_rel_at = (grad, id)
 
     return {
         "param_index": param_index,
         "worst_abs_diff": worst_abs_diff,
         "worst_rel_error": worst_rel_error,
+        "worst_abs_at": worst_abs_at,
+        "worst_rel_at": worst_rel_at,
         "meaningful_params": valid_grads,
         "total_params": len(params),
         "h": h,

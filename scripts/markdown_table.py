@@ -24,12 +24,4 @@ def format_table(table):
 
     separator = "| " + " | ".join("-" * w for w in widths) + " |"
 
-    body = "\n".join(line(row) for row in table[1:])
-
-    return "\n".join(
-        [
-            line(table[0]),
-            separator,
-            body,
-        ]
-    )
+    return "\n".join([line(table[0]), separator, *(line(row) for row in table[1:])])

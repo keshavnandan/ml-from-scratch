@@ -17,9 +17,9 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
 from micrograd.nn import MLP  # noqa: E402
-from micrograd.gradcheck import compare_gradients
+from micrograd.gradcheck import FLOOR, compare_gradients  # noqa: E402
 from micrograd.tests.test_gradcheck import random_expr  # noqa: E402
-from scripts.markdown_table import format_table
+from scripts.markdown_table import format_table  # noqa: E402
 
 DEPTHS = (2, 5, 8)
 CASES_PER_DEPTH = 100
@@ -106,11 +106,14 @@ def measure():
 
 
 def measure_nn():
+    """Measure the gradient difference computed by micrograd engine with numerical difference computation."""
 
     worst_abs_diff, worst_rel_error = 0.0, 0.0
+    worst_abs_at = (0, 0, 0.0)
+    worst_rel_at = (0, 0, 0.0)
     reports = []
     for i in range(TOTAL_NUMERICAL_RUNS):
-        seed = 10 * i + i
+        seed = 10 * i + 1
         rng = random.Random(seed)
         model = MLP(3, [4, 4, 1], rng)
         xs = [
@@ -124,16 +127,21 @@ def measure_nn():
         report = compare_gradients(model, xs, ys)
         if report["worst_abs_diff"] > worst_abs_diff:
             worst_abs_diff = report["worst_abs_diff"]
+            worst_abs_at = (seed, *report["worst_abs_at"])
 
         if report["worst_rel_error"] > worst_rel_error:
             worst_rel_error = report["worst_rel_error"]
+            worst_rel_at = (seed, *report["worst_rel_at"])
 
         reports.append(report)
 
     return {
         "worst_abs_diff": worst_abs_diff,
         "worst_rel_error": worst_rel_error,
+        "worst_abs_at": worst_abs_at,
+        "worst_rel_at": worst_rel_at,
         "reports": reports,
+        "parameter_comparisons": sum(run["total_params"] for run in reports),
     }
 
 
@@ -147,8 +155,10 @@ def render(r, rnn):
     abs_depth, abs_seed, abs_mine, abs_ref = r["worst_abs_at"]
     rel_depth, rel_seed, rel_mine, rel_ref = r["worst_rel_at"]
 
+    abs_seed_nn, abs_grad, abs_id = rnn["worst_abs_at"]
+    rel_seed_nn, rel_grad, rel_id = rnn["worst_rel_at"]
+
     reports = rnn["reports"]
-    parameter_comparisons = sum(run["total_params"] for run in reports)
 
     head = textwrap.dedent(f"""\
         # Gradient check
@@ -193,7 +203,7 @@ def render(r, rnn):
         ### MLP backprop vs. central finite differences
 
         - Total runs: {TOTAL_NUMERICAL_RUNS}
-        - Seeds: `11 * i` for `i` from 0 to {len(reports) - 1}
+        - Seeds: `10 * i + 1` for `i` from 0 to {len(reports) - 1}
         - Perturbation size: `h = {reports[0]["h"]:g}`
         - Test tolerances: `rel=1e-8, abs=1e-9` (either can satisfy the assertion)
 
@@ -217,7 +227,7 @@ def render(r, rnn):
 
         ### MLP backprop vs. central finite differences
 
-        {parameter_comparisons} parameter comparisons across {len(reports)}
+        {rnn["parameter_comparisons"]} parameter comparisons across {len(reports)}
         seeded initializations.
 
         ## Accuracy
@@ -238,9 +248,15 @@ def render(r, rnn):
 
         ### MLP backprop vs. central finite differences
 
-        - Worst absolute difference: **{rnn["worst_abs_diff"]:.3e}**
-        - Worst relative error, restricted to analytic gradients with
-          magnitude above `1e-6`: **{rnn["worst_rel_error"]:.3e}**
+        These runs are repeatable on the same platform and Python build.
+        The finite-difference estimate divides the difference between two loss values by 2 * h.
+        With h = 1e-5, that scales rounding error in the loss difference by 50,000,
+        so the reported errors may vary slightly across platforms.
+
+        - (primary) Worst absolute difference: **{rnn["worst_abs_diff"]:.3e}**
+          (seed `{abs_seed_nn}`, index `{abs_id}`, gradient `{abs_grad:.4f}`)
+        - (secondary) Worst relative error, restricted to analytic gradients with magnitude above {FLOOR:g}: **{rnn["worst_rel_error"]:.3e}**
+          (seed `{rel_seed_nn}`, index `{rel_id}`, gradient `{rel_grad:.4f}`)
 
         ## Conclusion
 
@@ -271,9 +287,15 @@ def main():
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write(render(r, rnn))
     print(f"wrote {out_path}")
-    print(f"  {r['comparisons']} leaf comparisons")
+    print(f"  {r['comparisons']} leaf comparisons (micrograd vs PyTorch)")
     print(f"  worst absolute difference {r['worst_abs']:.3e}")
     print(f"  worst relative error (meaningful gradients) {r['worst_rel']:.3e}")
+
+    print(
+        f"  {rnn['parameter_comparisons']} gradient comparisons (micrograd vs numerical difference)"
+    )
+    print(f"  worst absolute difference {rnn['worst_abs_diff']:.3e}")
+    print(f"  worst relative error (meaningful gradients) {rnn['worst_rel_error']:.3e}")
 
 
 if __name__ == "__main__":

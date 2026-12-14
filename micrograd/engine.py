@@ -75,7 +75,6 @@ class Value:
     def tanh(self):
         t = math.tanh(self.data)
         out = Value(t, (self,), "tanh")
-        # print(f"tanh{self.data} -> {out.data}")
 
         def _backward():
             self.gradient += (1 - t**2) * out.gradient

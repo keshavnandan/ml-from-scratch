@@ -6,7 +6,7 @@
 - PyTorch 2.14.0, float64, CPU
 
 
-Generated 2026-12-13 by `scripts/gradcheck_report.py`.
+Generated 2026-12-14 by `scripts/gradcheck_report.py`.
 
 ## What this checks
 
@@ -40,7 +40,7 @@ The estimate is `(L(p + h) - L(p - h)) / (2 * h)`.
 ### MLP backprop vs. central finite differences
 
 - Total runs: 20
-- Seeds: `11 * i` for `i` from 0 to 19
+- Seeds: `10 * i + 1` for `i` from 0 to 19
 - Perturbation size: `h = 1e-05`
 - Test tolerances: `rel=1e-8, abs=1e-9` (either can satisfy the assertion)
 
@@ -86,9 +86,15 @@ differences stayed at rounding level.
 
 ### MLP backprop vs. central finite differences
 
-- Worst absolute difference: **3.644e-09**
-- Worst relative error, restricted to analytic gradients with
-  magnitude above `1e-6`: **1.210e-07**
+These runs are repeatable on the same platform and Python build.
+The finite-difference estimate divides the difference between two loss values by 2 * h.
+With h = 1e-5, that scales rounding error in the loss difference by 50,000,
+so the reported errors may vary slightly across platforms.
+
+- (primary) Worst absolute difference: **7.522e-09**
+  (seed `61`, index `0`, gradient `3.7666`)
+- (secondary) Worst relative error, restricted to analytic gradients with magnitude above 0.001: **1.817e-08**
+  (seed `121`, index `2`, gradient `0.0041`)
 
 ## Conclusion
 

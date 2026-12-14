@@ -24,7 +24,7 @@ def test_nn_gradients_match_finite_differences():
     """Every MLP parameter's backprop gradient matches its FD estimate."""
 
     for i in range(20):
-        seed = 10 * i + i
+        seed = 10 * i + 1
         rng = random.Random(seed)
         model = MLP(3, [4, 4, 1], rng)
         xs = [
