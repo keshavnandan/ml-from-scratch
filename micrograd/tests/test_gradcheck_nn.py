@@ -37,7 +37,7 @@ def test_nn_gradients_match_finite_differences():
         ys = [1.0, -1.0, -1.0, 1.0]
         report = compare_gradients(model, xs, ys)
         assert len(report["param_index"]) == len(model.parameters())
-        assert report["meaningful_params"] > 0
+        assert report["valid_grads"] > 0
 
         for i, (grad, ngrad) in enumerate(report["param_index"]):
             diff = abs(grad - ngrad)

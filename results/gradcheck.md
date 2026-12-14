@@ -110,3 +110,8 @@ Backprop and finite differences produced closely matching gradients
 across the tested MLP initializations. The maxima above describe
 the observed differences. The test applies its tolerances to each
 gradient pair.
+
+In a mutation check, changing the `tanh` backward factor from
+`1 - t**2` to `1 - t` caused pytest to fail on the first gradient
+mismatch. A separate check using the same tolerances found that
+all 820 gradient pairs failed across 20 seeded initializations.

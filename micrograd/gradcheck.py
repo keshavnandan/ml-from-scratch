@@ -1,6 +1,7 @@
 from micrograd.train import squared_error_loss
 
-FLOOR = 1e-3  # below this, relative error on a gradient is not informative
+# Finite differences can amplify rounding in the loss, so use a higher cutoff.
+FD_FLOOR = 1e-3
 
 
 def make_loss_fn(model, xs, ys):
@@ -24,8 +25,8 @@ def numerical_gradient(loss_fn, param, h=1e-5):
     returns : float.
     """
 
+    orig = param.data
     try:
-        orig = param.data
         # computing loss for p + h
         param.data = orig + h
         loss_plus = loss_fn()
@@ -41,11 +42,11 @@ def numerical_gradient(loss_fn, param, h=1e-5):
 def compare_gradients(model, xs, ys, h=1e-5):
     """One backward pass, then a finite-difference estimate for every parameter.
 
-    returns a dict holding:
-        - per-parameter index, analytic gradient, numeric gradient
+    The returned dict contains
+        - analytic and numerical gradient pairs in parameter order
         - worst absolute difference across all parameters
-        - worst relative error among parameters whose analytic gradient exceeds FLOOR
-        - how many parameters have a gradient above 1e-3
+        - worst relative error and count (valid_grads) for parameters
+          whose analytic gradient magnitude exceeds FD_FLOOR
         - the h used and the parameter count
     """
 
@@ -60,23 +61,21 @@ def compare_gradients(model, xs, ys, h=1e-5):
     valid_grads = 0
     param_index = []
 
-    for id, param in enumerate(params):
+    for index, param in enumerate(params):
         grad = param.gradient
         ngrad = numerical_gradient(loss_fn, param, h)
         param_index.append((grad, ngrad))
         diff = abs(ngrad - grad)
         if diff > worst_abs_diff:
             worst_abs_diff = diff
-            worst_abs_at = (grad, id)
+            worst_abs_at = (grad, index)
 
-        if abs(grad) > FLOOR:
+        if abs(grad) > FD_FLOOR:
             valid_grads += 1
-
-        if abs(grad) > FLOOR:
             rel = abs(diff / grad)
             if rel > worst_rel_error:
                 worst_rel_error = rel
-                worst_rel_at = (grad, id)
+                worst_rel_at = (grad, index)
 
     return {
         "param_index": param_index,
@@ -84,7 +83,7 @@ def compare_gradients(model, xs, ys, h=1e-5):
         "worst_rel_error": worst_rel_error,
         "worst_abs_at": worst_abs_at,
         "worst_rel_at": worst_rel_at,
-        "meaningful_params": valid_grads,
+        "valid_grads": valid_grads,
         "total_params": len(params),
         "h": h,
     }

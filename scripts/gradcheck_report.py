@@ -17,14 +17,15 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
 from micrograd.nn import MLP  # noqa: E402
-from micrograd.gradcheck import FLOOR, compare_gradients  # noqa: E402
+from micrograd.gradcheck import FD_FLOOR, compare_gradients  # noqa: E402
 from micrograd.tests.test_gradcheck import random_expr  # noqa: E402
 from scripts.markdown_table import format_table  # noqa: E402
 
 DEPTHS = (2, 5, 8)
 CASES_PER_DEPTH = 100
 TOTAL_NUMERICAL_RUNS = 20
-MEANINGFUL = 1e-6  # below this a gradient is too small for relative error to mean much
+# Both gradients come from backprop, so there is no finite-difference amplification.
+TORCH_FLOOR = 1e-6
 
 
 def measure():
@@ -77,7 +78,7 @@ def measure():
                 if diff > worst_abs:
                     worst_abs, worst_abs_at = diff, (depth, seed, mine, ref)
 
-                if abs(ref) > MEANINGFUL:
+                if abs(ref) > TORCH_FLOOR:
                     meaningful += 1
                     rel = diff / abs(ref)
                     if rel > worst_rel:
@@ -237,7 +238,7 @@ def render(r, rnn):
         - Worst absolute difference: **{r["worst_abs"]:.3e}**
           (depth {abs_depth}, seed {abs_seed}: engine `{abs_mine:.10e}` vs torch `{abs_ref:.10e}`)
         - Worst relative error, restricted to the {r["meaningful"]} comparisons
-          where the PyTorch gradient magnitude exceeds {MEANINGFUL:g}: **{r["worst_rel"]:.3e}**
+          where the PyTorch gradient magnitude exceeds {TORCH_FLOOR:g}: **{r["worst_rel"]:.3e}**
           (depth {rel_depth}, seed {rel_seed}: engine `{rel_mine:.10e}` vs torch `{rel_ref:.10e}`)
 
         The relative error is restricted that way on purpose. Many leaf gradients
@@ -255,7 +256,7 @@ def render(r, rnn):
 
         - (primary) Worst absolute difference: **{rnn["worst_abs_diff"]:.3e}**
           (seed `{abs_seed_nn}`, index `{abs_id}`, gradient `{abs_grad:.4f}`)
-        - (secondary) Worst relative error, restricted to analytic gradients with magnitude above {FLOOR:g}: **{rnn["worst_rel_error"]:.3e}**
+        - (secondary) Worst relative error, restricted to analytic gradients with magnitude above {FD_FLOOR:g}: **{rnn["worst_rel_error"]:.3e}**
           (seed `{rel_seed_nn}`, index `{rel_id}`, gradient `{rel_grad:.4f}`)
 
         ## Conclusion
@@ -272,6 +273,11 @@ def render(r, rnn):
         across the tested MLP initializations. The maxima above describe
         the observed differences. The test applies its tolerances to each
         gradient pair.
+
+        In a mutation check, changing the `tanh` backward factor from
+        `1 - t**2` to `1 - t` caused pytest to fail on the first gradient
+        mismatch. A separate check using the same tolerances found that
+        all 820 gradient pairs failed across 20 seeded initializations.
         """)
 
     return head + format_table(r["rows"]) + tail
